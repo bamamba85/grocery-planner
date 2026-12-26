@@ -520,6 +520,7 @@ body.web .guide:not([hidden])~.hint{display:none}
 .guide .g-home{display:flex;flex-direction:column;gap:8px}
 .guide .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .guide .g-home ol{gap:6px}.guide .g-home li{padding:2px 0}
+.demo-bar{margin:0 0 10px}
 .bk-remind{display:flex;align-items:center;justify-content:space-between;gap:8px 10px;flex-wrap:wrap;background:var(--mark-soft);border:1px solid var(--mark);border-radius:var(--r);padding:8px 12px;font-size:15px}
 </style>
 </head>
@@ -540,6 +541,7 @@ body.web .guide:not([hidden])~.hint{display:none}
     <h2 class="pane-h desk">Pantry</h2>
     <div id="guide" class="guide" role="region" aria-label="Getting started" hidden></div>
     <div id="bk-remind" class="bk-remind" hidden><span>It’s been a while since your last backup.</span><span class="row"><button type="button" class="btn mini open" data-act="bk-now">Back up now</button><button type="button" class="btn mini" data-act="bk-later">Not now</button></span></div>
+    <div class="bk-remind demo-bar" id="demo-p" hidden><span><b>These are samples.</b> Try things out, nothing here is real.</span><button type="button" class="btn mini open" data-act="g-mine">Clear samples and start mine</button></div>
     <div class="tools">
       <div class="find">
         <svg class="q-icon" id="q-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
@@ -569,6 +571,7 @@ body.web .guide:not([hidden])~.hint{display:none}
 
   <section id="v-store" aria-labelledby="tab-store" hidden>
     <h2 class="pane-h desk">Grocery List <span id="badge2" class="badge" data-n="0">0</span><button type="button" id="full" class="btn mini full-btn" aria-pressed="false" title="Show only the grocery list (Esc to go back)">⛶ Full screen</button></h2>
+    <div class="bk-remind demo-bar" id="demo-s" hidden><span><b>These are samples.</b> Try things out, nothing here is real.</span><button type="button" class="btn mini open" data-act="g-mine">Clear samples and start mine</button></div>
     <div id="storebar" class="storebar" role="group" aria-label="Which store"></div>
     <div id="store-sum" class="sum"></div>
     <form id="quick" class="quick" autocomplete="off">
@@ -1312,20 +1315,72 @@ window.addEventListener('beforeinstallprompt',e=>{if(HAS_CLAUDE||!TOUCH)return;e
 window.addEventListener('appinstalled',()=>{installEv=null});
 function saveG(){ls('gr-guide',JSON.stringify(G))}
 function guideOn(){return !HAS_CLAUDE&&S.mode==='local'&&!!G.show}
-function startGuide(){if(HAS_CLAUDE||S.readonly||'show' in G)return;G.show=!S.cats.length&&!Object.keys(S.items).length;saveG()}
+function startGuide(){
+  if(HAS_CLAUDE||S.readonly)return;
+  const none=!S.cats.length&&!S.stores.length&&!Object.keys(S.items).length&&!Object.keys(S.recipes).length;
+  if(none&&!G.demo&&!ls('gr-first')){loadSamples();return} /* a copy nothing was ever saved in */
+  if(!('show' in G)){G.show=none;saveG()}
+}
+/* ---------- sample pantry (public copy only) ----------
+   A brand new copy opens with a few made-up items to try. Their ids start with "smp-", which is how they are
+   told apart from the person's own; clearing them keeps anything added or renamed. */
+const SMP_CATS=['Dairy','Meat','Produce','Breads','Beverages','Cleaning'],SMP_STORES=['Walmart','Dollar General'];
+/* name, category, store, on hand, low at, on the list */
+const SMP_ITEMS=[['Milk',0,0,1,1,1],['Eggs',0,0,2,1],['Butter',0,0,4,1],['Cheddar Cheese',0,0,1,1],['Ground Beef',1,0,3,1],['Bacon',1,0],
+  ['Bananas',2,0],['Onions',2,0],['Sandwich Bread',3,0,0,1,1],['Hamburger Buns',3,0],['Coffee',4,0,2,1],['Paper Towels',5,1,1,1,1]];
+const isSmp=x=>String(x.id).startsWith('smp-');
+const demoOn=()=>!HAS_CLAUDE&&S.mode==='local'&&(Object.values(S.items).some(isSmp)||S.stores.some(isSmp));
+function loadSamples(){
+  S.cats=SMP_CATS.map((name,k)=>({id:'smp-c'+k,name}));S.stores=SMP_STORES.map((name,k)=>({id:'smp-s'+k,name}));S.storeDef='smp-s0';
+  let pos=0;
+  SMP_ITEMS.forEach(([name,c,st,have,low,need],k)=>{
+    const it={id:'smp-i'+k,name,cat:'smp-c'+c,store:'smp-s'+st,status:need?'need':'stock',qty:'',updated:Date.now()};
+    if(have!==undefined){it.have=have;it.low=low}if(need)it.pos=++pos;S.items[it.id]=it});
+  S.open.add('smp-c0');ls('gr-open',JSON.stringify([...S.open]));
+  G.demo=1;G.show=true;saveG();saveLocal();
+}
+function clearSamples(keepCats){
+  if(S.readonly||!demoOn())return;
+  const items={};
+  for(const i of Object.values(S.items)){
+    if(!isSmp(i)){items[i.id]=i;continue}
+    const o=SMP_ITEMS[+i.id.slice(5)];
+    if(o&&o[0]!==i.name){const c=Object.assign({},i,{id:newId('i')});items[c.id]=c} /* renamed: it's theirs now */
+  }
+  const own=Object.values(items),to={};
+  S.stores=S.stores.filter(s=>!isSmp(s)||s.name!==SMP_STORES[+s.id.slice(5)]||own.some(i=>i.store===s.id||i.tripStore===s.id))
+    .map(s=>isSmp(s)?{id:to[s.id]=newId('s'),name:s.name}:s);
+  for(const i of own){if(to[i.store])i.store=to[i.store];if(to[i.tripStore])i.tripStore=to[i.tripStore]}
+  S.storeDef=to[S.storeDef]||S.storeDef;S.items=items;
+  if(!keepCats)S.cats=S.cats.filter(c=>!isSmp(c)||c.name!==SMP_CATS[+c.id.slice(5)]||own.some(i=>i.cat===c.id));
+  S.svs=[];saveSv();S.q='';$('#q').value='';syncFind();
+  delete G.need;delete G.done;G.show=true;saveG();ls('gr-snooze',String(Date.now()));
+  putCats();putStores();
+}
 function renderGuide(){
   const el=$('#guide');if(HAS_CLAUDE)return;
-  if(Object.values(S.items).some(onList)&&!G.need){G.need=1;saveG()}
+  const demo=demoOn(),home=TOUCH&&!isApp()&&!G.home;
+  if(!demo&&Object.values(S.items).some(onList)&&!G.need){G.need=1;saveG()}
+  if(demo&&!G.t1&&Object.values(S.items).some(i=>onList(i)&&!(isSmp(i)&&SMP_ITEMS[+i.id.slice(5)][5]))){G.t1=1;saveG()}
   renderRemind();
+  $('#demo-p').hidden=!demo||(guideOn()&&!home);$('#demo-s').hidden=!demo||WIDE.matches;
   el.hidden=!guideOn();if(el.hidden){guideHtml='';return}
   let h='';
-  if(TOUCH&&!isApp()&&!G.home){
+  if(home){
     h=`<div class="g-top"><h2>Welcome! First, put this on your home screen</h2></div><div class="g-home">
       <p>It then opens like an app, works without a signal, and keeps your list safer.${IOS?' Do this <b>before</b> you add anything: a list started here may not move to the home screen app.':''}</p>
       ${IOS?`<ol><li><span class="g-n">1</span><span>In Safari, tap <b>Share</b> (the square with an arrow; it may be under <b>⋯</b>).</span></li><li><span class="g-n">2</span><span>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</span></li><li><span class="g-n">3</span><span>Open <b>Grocery Planner</b> from your home screen.</span></li></ol>`
       :installEv?`<div class="g-b"><button type="button" class="btn primary" data-act="g-install">Add to home screen</button></div><p>Then open <b>Grocery Planner</b> from your home screen.</p>`
       :`<ol><li><span class="g-n">1</span><span>In your browser, tap the menu (<b>⋮</b>).</span></li><li><span class="g-n">2</span><span>Tap <b>Add to home screen</b> or <b>Install app</b>.</span></li><li><span class="g-n">3</span><span>Open <b>Grocery Planner</b> from your home screen.</span></li></ol>`}
       <div class="g-b"><button type="button" class="btn" data-act="g-nohome">Skip, use it here</button></div></div>`;
+  }else if(demo){
+    const T=TAP(),li=(d,n,t)=>`<li class="${d?'done':''}"><span class="g-n" aria-hidden="true">${d?'✓':n}</span><div><span>${t}${d?'<span class="sr"> Done.</span>':''}</span></div></li>`;
+    h=`<div class="g-top"><h2>Welcome! Try it out</h2><button type="button" class="btn mini" data-act="g-hide">Hide</button></div>
+      <p><b>This is a sample pantry.</b> Nothing here is real.</p>
+      <ol>${li(G.t1,1,`<b>${T} Eggs</b> below to put it on the list.`)}
+      ${li(G.t2,2,`Open the <button type="button" class="linkbtn" data-act="g-list">Grocery List</button>, ${T.toLowerCase()} items off, then ${T.toLowerCase()} <b>Done shopping</b>.`)}</ol>
+      <div class="g-b"><button type="button" class="btn primary" data-act="g-mine">Clear samples and start mine</button></div>
+      <p class="hint">Or <button type="button" class="linkbtn" data-act="g-blank">start blank</button> with no categories, or <button type="button" class="linkbtn" data-act="g-restore">restore a backup file</button>.</p>`;
   }else{
     const T=TAP(),items=Object.keys(S.items).length,act=(a,t,p)=>`<button type="button" class="btn${p?' primary':''}" data-act="${a}">${t}</button>`;
     const st=[
@@ -1346,7 +1401,7 @@ function renderGuide(){
 const MONTH=30*864e5;
 function renderRemind(){
   const last=Math.max(+ls('gr-bk')||0,+ls('gr-first')||0,+ls('gr-snooze')||0);
-  $('#bk-remind').hidden=S.mode!=='local'||S.readonly||guideOn()||ls('gr-chg')!=='1'||!last||Date.now()-last<MONTH||!Object.keys(S.items).length;
+  $('#bk-remind').hidden=S.mode!=='local'||S.readonly||demoOn()||guideOn()||ls('gr-chg')!=='1'||!last||Date.now()-last<MONTH||!Object.keys(S.items).length;
 }
 function showPantry(){if(isFull())setFull(false);if(S.view!=='pantry'){location.hash='#pantry';route()}if(S.q){S.q='';$('#q').value='';syncFind();renderPantry()}}
 function focusEl(sel){const el=typeof sel==='string'?$(sel):sel;if(!el)return;el.scrollIntoView({block:'center'});el.focus({preventScroll:true})}
@@ -1373,6 +1428,10 @@ document.addEventListener('click',async e=>{
   else if(a==='g-pantry'){showPantry();const c=openWhere(x=>itemsOf(x.id).length);if(c)document.getElementById('t-'+c.id).scrollIntoView({block:'center'})}
   else if(a==='g-list'){if(WIDE.matches){showPantry();focusEl('#quick-name')}else{location.hash='#store';window.scrollTo(0,0)}}
   else if(a==='g-restore')$('#bk-file').click();
+  else if(a==='g-mine'||a==='g-blank'){
+    clearSamples(a==='g-mine');showPantry();window.scrollTo(0,0);
+    toast(a==='g-mine'?'Samples cleared. Keep these categories, or change them with ✎':'Samples cleared. This is your pantry now.');
+  }
   else if(a==='bk-now')downloadBackup();
   else if(a==='bk-later'){ls('gr-snooze',String(Date.now()));renderRemind()}
 });
@@ -1425,7 +1484,7 @@ document.addEventListener('click',e=>{
   else if(act==='finish'){
     /* back to the pantry; counted items go up by this trip's Qty (1 if blank) */
     const got=Object.values(S.items).filter(i=>i.status==='got'&&inView(i));let up=0;
-    if(got.length&&!HAS_CLAUDE){G.done=1;saveG()}
+    if(got.length&&!HAS_CLAUDE){G[demoOn()?'t2':'done']=1;saveG()}
     got.forEach(i=>{const c=Object.assign({},i,{status:'stock'});if(hasCount(i)){c.have=Math.min(99999,Math.round(i.have+qtyNum(i.tripQty)));up++}putItem(c)});
     toast(`${got.length} item${got.length===1?'':'s'} put in the pantry${up?` · ${up} on-hand count${up===1?'':'s'} updated`:''}`)}
   else if(act==='clear'){
@@ -2541,6 +2600,7 @@ function mergeOrder(cur,bak){
 }
 async function doRestore(mode){
   const snap=pending;pending=null;$('#rsd').close();if(!snap||S.readonly)return;
+  if(demoOn())clearSamples(false); /* a restored list never mixes with the samples */
   if(mode==='replace'){
     S.cats=snap.cats.slice();S.stores=snap.stores.slice();S.storeDef=snap.storeDef;putCats();putStores();
     const keep=new Set(snap.items.map(i=>i.id));
