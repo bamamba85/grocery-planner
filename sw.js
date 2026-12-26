@@ -1,5 +1,5 @@
 /* Offline support. Built by build_public.py: the version changes whenever a file does. */
-const V = 'grocery-planner-3af368b0382a';
+const V = 'grocery-planner-16d05cf4b443';
 const FILES = ["./", "apple-touch-icon.png", "favicon-32.png", "fonts/AtkinsonHyperlegible-400-latin-ext.woff2", "fonts/AtkinsonHyperlegible-400-latin.woff2", "fonts/AtkinsonHyperlegible-700-latin-ext.woff2", "fonts/AtkinsonHyperlegible-700-latin.woff2", "fonts/BricolageGrotesque-600-latin-ext.woff2", "fonts/BricolageGrotesque-600-latin.woff2", "html5-qrcode.min.js", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "manifest.webmanifest"];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())));
